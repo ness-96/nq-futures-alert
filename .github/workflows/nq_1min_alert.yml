@@ -1,0 +1,52 @@
+name: Nasdaq 100 Futures 1-Min Monitor (Regular Hours)
+
+on:
+  schedule:
+    # 미국 정규장(EST/EDT 모두 커버: UTC 13:30~21:00) 동안 15분마다 실행 → 내부에서 1분 간격 14회 체크
+    - cron: "*/15 13-21 * * 1-5"
+  workflow_dispatch:
+    inputs:
+      force_test:
+        description: "즉시 테스트 메시지 발송 (true/false)"
+        required: false
+        default: "true"
+
+concurrency:
+  group: nq-futures-monitor
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  monitor-nq:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run NQ=F 1-min monitor
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          NQ_THREAD_ID: "27"
+          FORCE_TEST: ${{ github.event.inputs.force_test || 'false' }}
+        run: python nq_monitor.py
+
+      - name: Save trend state (only if changed)
+        run: |
+          if [ -n "$(git status --porcelain nq_state.json)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git add nq_state.json
+            git commit -m "chore: update NQ trend state"
+            git push
+          fi
